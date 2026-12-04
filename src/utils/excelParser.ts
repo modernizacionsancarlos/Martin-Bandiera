@@ -652,7 +652,7 @@ export const exportRemitosToExcel = (
       const row: Record<string, any> = {};
 
       if (visibleColumnKeys.includes('semaforo')) {
-        row['Semáforo'] = (r.semaforo || 'neutro').toUpperCase();
+        row['Semáforo'] = r.sumadoEn ? `SUMADO EN ${r.sumadoEn}` : (r.semaforo || 'neutro').toUpperCase();
       }
       if (visibleColumnKeys.includes('sistema')) {
         row['Nº Remito (Sistema)'] = r.remitoId;
@@ -722,7 +722,7 @@ export const exportRemitosToExcel = (
     // Default fallback: all columns
     return {
       'Estado': r.status,
-      'Semáforo': (r.semaforo || 'neutro').toUpperCase(),
+      'Semáforo': r.sumadoEn ? `SUMADO EN ${r.sumadoEn}` : (r.semaforo || 'neutro').toUpperCase(),
       'Nº Remito': r.remitoId,
       'Remito Papel': r.remitoPapel || '',
       'Fecha': r.date,

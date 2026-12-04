@@ -223,7 +223,7 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
   const [filterGuardia, setFilterGuardia] = useState<'all' | 'guardia' | 'ordinario'>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterClient, setFilterClient] = useState<string>('all');
-  const [filterSemaforo, setFilterSemaforo] = useState<'all' | 'verde' | 'naranja' | 'rojo' | 'neutro'>('all');
+  const [filterSemaforo, setFilterSemaforo] = useState<'all' | 'verde' | 'naranja' | 'rojo' | 'neutro' | 'violeta'>('all');
   const [filterOrigen, setFilterOrigen] = useState<'all' | 'app' | 'noApp'>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -294,6 +294,53 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
   // Message Modal state for persistent remarks with blinking alerts
   const [activeMessageRecord, setActiveMessageRecord] = useState<TechnicalAuditRecord | null>(null);
 
+  // Mark a remito as summed into another one (violet light). Its status does not change.
+  const [sumadoRecord, setSumadoRecord] = useState<TechnicalAuditRecord | null>(null);
+  const [sumadoInput, setSumadoInput] = useState('');
+  const [sumadoError, setSumadoError] = useState<string | null>(null);
+  const openSumado = (record: TechnicalAuditRecord) => {
+    setSumadoRecord(record);
+    setSumadoInput(record.sumadoEn || '');
+    setSumadoError(null);
+  };
+  const normRemito = (v?: string) => (v || '').trim().replace(/^#/, '').toLowerCase();
+  const sumadoMatch = useMemo(() => {
+    const wanted = normRemito(sumadoInput);
+    if (!wanted) return null;
+    return (
+      technicalAuditRecords.find(r => normRemito(r.remitoId) === wanted) ||
+      technicalAuditRecords.find(r => normRemito(r.remitoId).split('-')[0] === wanted) ||
+      null
+    );
+  }, [sumadoInput, technicalAuditRecords]);
+  const saveSumado = (clear = false) => {
+    if (!sumadoRecord) return;
+    if (clear) {
+      updateTechnicalAuditRecord(sumadoRecord.id, { sumadoEn: '' });
+      setSumadoRecord(null);
+      return;
+    }
+    if (!sumadoMatch) {
+      setSumadoError('No existe un remito con ese número.');
+      return;
+    }
+    if (sumadoMatch.id === sumadoRecord.id) {
+      setSumadoError('Un remito no puede ir sumado en sí mismo.');
+      return;
+    }
+    const intoThis = technicalAuditRecords.filter(r => r.sumadoEn && normRemito(r.sumadoEn) === normRemito(sumadoRecord.remitoId));
+    if (intoThis.length > 0) {
+      setSumadoError(`${intoThis.map(r => r.remitoId).join(', ')} va sumado en este remito. Cámbielo primero al remito principal.`);
+      return;
+    }
+    if (sumadoMatch.sumadoEn) {
+      setSumadoError(`${sumadoMatch.remitoId} también va sumado en otro (${sumadoMatch.sumadoEn}). Elija el remito principal.`);
+      return;
+    }
+    updateTechnicalAuditRecord(sumadoRecord.id, { sumadoEn: sumadoMatch.remitoId });
+    setSumadoRecord(null);
+  };
+
   const handleOpenMessage = (record: TechnicalAuditRecord) => {
     setActiveMessageRecord(record);
   };
@@ -352,7 +399,9 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
   };
 
   // Semáforo always follows the remito status, so the color and ESTADO never disagree.
-  const getEffectiveSemaforo = (record: TechnicalAuditRecord): 'verde' | 'naranja' | 'rojo' | 'neutro' => {
+  const getEffectiveSemaforo = (record: TechnicalAuditRecord): 'verde' | 'naranja' | 'rojo' | 'neutro' | 'violeta' => {
+    // Summed into another remito: shown apart, whatever its status.
+    if (record.sumadoEn) return 'violeta';
     if (record.status === 'Cobrado') return 'verde';
     if (record.status === 'Facturado') return 'naranja';
     if (record.status === 'Pasado') return 'naranja';
@@ -422,14 +471,16 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
     let naranja = 0;
     let rojo = 0;
     let neutro = 0;
+    let violeta = 0;
     technicalAuditRecords.forEach(r => {
       const s = getEffectiveSemaforo(r);
-      if (s === 'verde') verde++;
+      if (s === 'violeta') violeta++;
+      else if (s === 'verde') verde++;
       else if (s === 'naranja') naranja++;
       else if (s === 'rojo') rojo++;
       else neutro++;
     });
-    return { verde, naranja, rojo, neutro, total: technicalAuditRecords.length };
+    return { verde, naranja, rojo, neutro, violeta, total: technicalAuditRecords.length };
   }, [technicalAuditRecords]);
 
   // Dynamic calculation of sheets (Hojas) based on itemsPerPage
@@ -1338,6 +1389,22 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
               <span>Cargado ({semaforoCounts.rojo})</span>
             </button>
 
+            <button
+              onClick={() => {
+                setFilterSemaforo(filterSemaforo === 'violeta' ? 'all' : 'violeta');
+                setCurrentPage(1);
+              }}
+              title="Remitos que van sumados en otro remito. Se marcan con clic en el semáforo de la fila."
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                filterSemaforo === 'violeta'
+                  ? 'bg-[#7c3aed] text-white shadow-xs ring-2 ring-[#7c3aed]/30'
+                  : 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border border-violet-500/30 hover:bg-violet-100'
+              }`}
+            >
+              <span className="w-2.5 h-2.5 rounded-full bg-[#7c3aed] border border-white"></span>
+              <span>Sumado en otro ({semaforoCounts.violeta})</span>
+            </button>
+
             {semaforoCounts.neutro > 0 && (
             <button
               onClick={() => {
@@ -1623,7 +1690,8 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
                     verde: { label: 'Cobrado', badge: 'bg-[#00a83e] text-white' },
                     naranja: { label: record.status === 'Pasado' ? 'Pasado' : 'Facturado', badge: 'bg-[#e04a00] text-white' },
                     rojo: { label: 'Cargado', badge: 'bg-[#c4031a] text-white' },
-                    neutro: { label: 'Sin estado', badge: 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300' }
+                    neutro: { label: 'Sin estado', badge: 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300' },
+                    violeta: { label: `Sumado en ${record.sumadoEn} (${record.status})`, badge: 'bg-[#7c3aed] text-white' }
                   }[sem];
 
                   return (
@@ -1652,11 +1720,15 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
                         <td className="p-3 text-center whitespace-nowrap">
                           <div className="relative inline-flex items-center justify-center gap-1.5">
                             {/* Status mark: follows ESTADO, shape plus color so it does not rely on color alone */}
-                            <span
-                              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${semStyle.badge}`}
-                              title={`Estado: ${semStyle.label}`}
-                              aria-label={`Estado: ${semStyle.label}`}
-                              role="img"
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                openSumado(record);
+                              }}
+                              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer hover:ring-2 hover:ring-violet-400/60 ${semStyle.badge}`}
+                              title={`Estado: ${semStyle.label}. Clic para marcar si va sumado en otro remito.`}
+                              aria-label={`Estado: ${semStyle.label}. Marcar si va sumado en otro remito`}
                             >
                               {sem === 'verde' && <Check className="w-4 h-4 stroke-[3]" />}
                               {sem === 'naranja' && (
@@ -1665,7 +1737,8 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
                                 </svg>
                               )}
                               {sem === 'rojo' && <X className="w-4 h-4 stroke-[3]" />}
-                            </span>
+                              {sem === 'violeta' && <Plus className="w-4 h-4 stroke-[3]" />}
+                            </button>
 
                             {/* ICONO DE MENSAJE AL LADO DEL SEMÁFORO (Titila si no está leído, persiste siempre) */}
                             {record.message ? (
@@ -2851,6 +2924,76 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
                 )}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sumado en otro remito */}
+      {sumadoRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-950/70 backdrop-blur-xs" onClick={() => setSumadoRecord(null)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sumado-title"
+            onClick={e => e.stopPropagation()}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <span className="w-9 h-9 rounded-full bg-[#7c3aed] text-white flex items-center justify-center shrink-0">
+                <Plus className="w-5 h-5 stroke-[3]" />
+              </span>
+              <div>
+                <h4 id="sumado-title" className="text-base font-black text-slate-900 dark:text-white">
+                  {sumadoRecord.remitoId} va sumado en otro remito
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Se pinta violeta para distinguirlo. Su estado ({sumadoRecord.status}) y sus importes no cambian.
+                </p>
+              </div>
+            </div>
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                saveSumado();
+              }}
+              className="space-y-2"
+            >
+              <label htmlFor="sumado-input" className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+                Nº del remito donde va sumado
+              </label>
+              <input
+                id="sumado-input"
+                autoFocus
+                value={sumadoInput}
+                onChange={e => {
+                  setSumadoInput(e.target.value);
+                  setSumadoError(null);
+                }}
+                placeholder="Ej: 790 o #790-2026"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+              />
+              {sumadoMatch && !sumadoError && (
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {sumadoMatch.remitoId} · {sumadoMatch.clientName} · {sumadoMatch.status}
+                </p>
+              )}
+              {sumadoError && (
+                <p role="alert" className="text-xs font-bold text-rose-600 dark:text-rose-400">{sumadoError}</p>
+              )}
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                {sumadoRecord.sumadoEn && (
+                  <button type="button" onClick={() => saveSumado(true)} className="mr-auto px-3 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer">
+                    Quitar marca
+                  </button>
+                )}
+                <button type="button" onClick={() => setSumadoRecord(null)} className="px-3 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                  Cancelar
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-xl text-xs font-black text-white bg-[#7c3aed] hover:bg-violet-500 cursor-pointer">
+                  Guardar
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

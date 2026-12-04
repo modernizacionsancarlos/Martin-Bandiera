@@ -14,13 +14,16 @@ import {
   Square,
   Check,
   AlertCircle,
-  HardHat
+  HardHat,
+  Pencil,
+  Trash2
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useAuth, getDeletedUsersTombstone } from '../context/AuthContext';
 import { exportLiquidacionesToExcel } from '../utils/excelParser';
 import { EmployeesManagementTab } from './EmployeesManagementTab';
-import { WorkerLiquidationDetail } from '../types';
+import { WorkerItem, WorkerLiquidationDetail } from '../types';
+import { isAdministrativeUser } from '../utils/permissionUtils';
 import { isAdministrativeProfile } from '../utils/calculationUtils';
 import {
   generateSingleLiquidationReceiptPDF,
@@ -28,8 +31,59 @@ import {
 } from '../utils/liquidationPdfGenerator';
 
 export const LiquidationEmployeesView: React.FC = () => {
-  const { workers, technicalAuditRecords, technicalParameters } = useData();
-  const { users } = useAuth();
+  const { workers, technicalAuditRecords, technicalParameters, updateWorker, deleteWorker } = useData();
+  const { users, currentUser } = useAuth();
+  const canManage = isAdministrativeUser(currentUser);
+
+  // Row of the grid -> employee of the nómina with that name (rows come from names).
+  const workerByName = (name: string): WorkerItem | undefined => {
+    const key = (name || '').toLowerCase().trim();
+    const same = workers.filter(w => (w.name || '').toLowerCase().trim() === key);
+    return same.find(w => w.active !== false) || same[0];
+  };
+
+  const [editWorker, setEditWorker] = useState<WorkerItem | null>(null);
+  const [editForm, setEditForm] = useState({ name: '', cargo: '', hourlyRate: '', capatazPercentage: '', active: true });
+  const [deleteTarget, setDeleteTarget] = useState<WorkerItem | null>(null);
+
+  const openEditWorker = (w: WorkerItem) => {
+    setEditWorker(w);
+    setEditForm({
+      name: w.name || '',
+      cargo: w.cargo || w.specialty || '',
+      hourlyRate: w.hourlyRate !== undefined ? String(w.hourlyRate) : '',
+      capatazPercentage: String(w.capatazPercentage ?? 10),
+      active: w.active !== false
+    });
+  };
+
+  const saveEditWorker = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editWorker) return;
+    const name = editForm.name.trim();
+    if (!name) return;
+    const num = (v: string) => parseFloat(v.replace(',', '.'));
+    const rate = num(editForm.hourlyRate);
+    const pct = num(editForm.capatazPercentage);
+    const isCap = editWorker.role === 'Capataz' || editWorker.category === 'Capataz';
+    updateWorker(editWorker.id, {
+      name,
+      cargo: editForm.cargo.trim(),
+      specialty: editForm.cargo.trim() || editWorker.specialty,
+      active: editForm.active,
+      ...(Number.isFinite(rate) && rate >= 0 ? { hourlyRate: rate } : {}),
+      ...(isCap && Number.isFinite(pct) && pct >= 0 && pct <= 100 ? { capatazPercentage: pct } : {})
+    });
+    showFeedback(`Datos de ${name} guardados.`);
+    setEditWorker(null);
+  };
+
+  const confirmDeleteWorker = () => {
+    if (!deleteTarget) return;
+    deleteWorker(deleteTarget.id);
+    showFeedback(`${deleteTarget.name} fue quitado de la nómina.`);
+    setDeleteTarget(null);
+  };
 
   // Active Sub-tab
   const [activeTab, setActiveTab] = useState<'planilla' | 'personal'>('planilla');
@@ -565,12 +619,18 @@ export const LiquidationEmployeesView: React.FC = () => {
                     <th className="p-4 text-right">PAGO AYUDANTE</th>
                     <th className="p-4 text-right">GANANCIA CAPATAZ</th>
                     <th className="p-4 text-right">TOTAL A LIQUIDAR</th>
-                    <th className="p-4 text-center">ACCIONES RECIBO</th>
+                    <th className="p-4 text-center">ACCIONES</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {liquidationData.map(worker => {
                     const isSelected = selectedWorkerNames.has(worker.name);
+                    const nominaWorker = workerByName(worker.name);
+                    const noEditReason = !canManage
+                      ? 'Permiso administrativo requerido'
+                      : !nominaWorker
+                        ? 'No está en la nómina: solo aparece en remitos o en Usuarios'
+                        : '';
                     return (
                       <tr
                         key={worker.name}
@@ -657,6 +717,28 @@ export const LiquidationEmployeesView: React.FC = () => {
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
+
+                            <button
+                              type="button"
+                              onClick={() => nominaWorker && openEditWorker(nominaWorker)}
+                              disabled={!!noEditReason}
+                              className="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 hover:bg-cyan-600 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-cyan-500/10 disabled:hover:text-cyan-700 cursor-pointer transition-all"
+                              title={noEditReason || `Editar a ${worker.name}`}
+                              aria-label={`Editar a ${worker.name}`}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => nominaWorker && setDeleteTarget(nominaWorker)}
+                              disabled={!!noEditReason}
+                              className="p-1.5 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-rose-500/10 disabled:hover:text-rose-600 cursor-pointer transition-all"
+                              title={noEditReason || `Eliminar a ${worker.name} de la nómina`}
+                              aria-label={`Eliminar a ${worker.name}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -691,6 +773,110 @@ export const LiquidationEmployeesView: React.FC = () => {
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Editar empleado desde la planilla */}
+      {editWorker && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3" onClick={() => setEditWorker(null)}>
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="liq-edit-title"
+            onClick={e => e.stopPropagation()}
+            onSubmit={saveEditWorker}
+            className="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs"
+          >
+            <h3 id="liq-edit-title" className="text-base font-black text-slate-900 dark:text-white">Editar a {editWorker.name}</h3>
+            <label className="block space-y-1">
+              <span className="font-bold text-slate-700 dark:text-slate-200">Nombre</span>
+              <input
+                required
+                value={editForm.name}
+                onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+              {editForm.name.trim().toLowerCase() !== (editWorker.name || '').trim().toLowerCase() && (
+                <span className="block text-amber-700 dark:text-amber-400 font-bold">
+                  Los remitos ya cargados siguen con el nombre anterior: en la liquidación no se van a sumar al nombre nuevo.
+                </span>
+              )}
+            </label>
+            <label className="block space-y-1">
+              <span className="font-bold text-slate-700 dark:text-slate-200">Cargo</span>
+              <input
+                value={editForm.cargo}
+                onChange={e => setEditForm(f => ({ ...f, cargo: e.target.value }))}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="font-bold text-slate-700 dark:text-slate-200">Hora base ($/h)</span>
+                <input
+                  inputMode="decimal"
+                  value={editForm.hourlyRate}
+                  onChange={e => setEditForm(f => ({ ...f, hourlyRate: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                />
+              </label>
+              {(editWorker.role === 'Capataz' || editWorker.category === 'Capataz') && (
+                <label className="block space-y-1">
+                  <span className="font-bold text-slate-700 dark:text-slate-200">% ganancia capataz</span>
+                  <input
+                    inputMode="decimal"
+                    value={editForm.capatazPercentage}
+                    onChange={e => setEditForm(f => ({ ...f, capatazPercentage: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono"
+                  />
+                </label>
+              )}
+            </div>
+            <label className="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={editForm.active}
+                onChange={e => setEditForm(f => ({ ...f, active: e.target.checked }))}
+                className="w-4 h-4 rounded"
+              />
+              Activo
+            </label>
+            <p className="text-slate-500 dark:text-slate-400">Rol, categoría y contacto se cambian en la solapa de Nómina.</p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditWorker(null)} className="px-4 py-2 rounded-xl font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                Cancelar
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl font-black text-white bg-cyan-700 hover:bg-cyan-600 cursor-pointer">
+                Guardar
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Eliminar empleado desde la planilla */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3" onClick={() => setDeleteTarget(null)}>
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="liq-del-title"
+            onClick={e => e.stopPropagation()}
+            className="bg-white dark:bg-slate-900 rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs"
+          >
+            <h3 id="liq-del-title" className="text-base font-black text-slate-900 dark:text-white">¿Quitar a {deleteTarget.name} de la nómina?</h3>
+            <p className="text-slate-600 dark:text-slate-300">
+              Se borra de la nómina y su perfil de usuario. Sus remitos no se borran. Si tiene acceso al sistema, la cuenta de ingreso sigue: quítela en Usuarios y Permisos.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="px-4 py-2 rounded-xl font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                Cancelar
+              </button>
+              <button type="button" onClick={confirmDeleteWorker} className="px-4 py-2 rounded-xl font-black text-white bg-rose-600 hover:bg-rose-500 cursor-pointer">
+                Quitar de la nómina
+              </button>
             </div>
           </div>
         </div>

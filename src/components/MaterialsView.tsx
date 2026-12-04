@@ -14,7 +14,8 @@ import {
   FileSpreadsheet,
   Download,
   Upload,
-  FileDown
+  FileDown,
+  Pencil
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
@@ -32,13 +33,15 @@ interface MaterialsViewProps {
 }
 
 export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel }) => {
-  const { materials, updateMaterialStock, addMaterial, deleteMaterial } = useData();
+  const { materials, updateMaterialStock, addMaterial, deleteMaterial, updateMaterial } = useData();
   const { canManageMaterials, isAdmin } = useAuth();
   const { themeClasses } = useTheme();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('todas');
   const [showAddModal, setShowAddModal] = useState(false);
+  // Material being edited; null when the form is used to add a new one.
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [showLocalImportModal, setShowLocalImportModal] = useState(false);
 
   // Form state for Alta de Material
@@ -77,10 +80,62 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
     if (showAddModal) submittedRef.current = false;
   }, [showAddModal]);
 
+  const CATEGORIES: MaterialItem['category'][] = ['Electricidad', 'Cañerías y Válvulas', 'Herramientas', 'Químicos y Fluidos', 'Seguridad'];
+
+  const openNew = () => {
+    setEditingId(null);
+    setCode('');
+    setName('');
+    setCategory('Electricidad');
+    setStock(50);
+    setUnit('Unidades');
+    setMinStock(10);
+    setUnitPrice(25000);
+    setLocation('Depósito Central');
+    setShowAddModal(true);
+  };
+
+  const openEdit = (m: MaterialItem) => {
+    setEditingId(m.id);
+    setCode(m.code || '');
+    setName(m.name || '');
+    setCategory(m.category);
+    setStock(m.stock || 0);
+    setUnit(m.unit || '');
+    setMinStock(m.minStock || 0);
+    setUnitPrice(m.unitPrice || 0);
+    setLocation(m.location || '');
+    setShowAddModal(true);
+  };
+
+  const closeForm = () => {
+    setShowAddModal(false);
+    setEditingId(null);
+  };
+
+  const handleDelete = (m: MaterialItem) => {
+    if (window.confirm(`¿Eliminar "${m.name}" del catálogo? Queda en la Papelera.`)) deleteMaterial(m.id);
+  };
+
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !code || submittedRef.current) return;
+    if (!name.trim() || !code.trim() || submittedRef.current) return;
     submittedRef.current = true;
+
+    if (editingId) {
+      updateMaterial(editingId, {
+        code: code.trim(),
+        name: name.trim(),
+        category,
+        stock: Math.max(0, Number(stock) || 0),
+        unit: unit.trim(),
+        minStock: Math.max(0, Number(minStock) || 0),
+        unitPrice: Math.max(0, Number(unitPrice) || 0),
+        location: location.trim()
+      });
+      closeForm();
+      return;
+    }
 
     addMaterial({
       code,
@@ -96,7 +151,7 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
 
     setCode('');
     setName('');
-    setShowAddModal(false);
+    closeForm();
   };
 
   return (
@@ -147,7 +202,7 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
             </button>
 
             <button
-              onClick={() => setShowAddModal(true)}
+              onClick={openNew}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold ${themeClasses.buttonClass} transition-all shadow-md cursor-pointer`}
             >
               <Plus className="w-4 h-4" />
@@ -224,7 +279,7 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
                 <th className="py-3.5 px-4 text-center">Stock Actual</th>
                 <th className="py-3.5 px-4 text-center">Stock Mínimo</th>
                 <th className="py-3.5 px-4 text-center">Ajuste de Cuadrilla</th>
-                {isAdmin && <th className="py-3.5 px-4 text-center">Acciones</th>}
+                {(isAdmin || canManageMaterials) && <th className="py-3.5 px-4 text-center">Acciones</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -305,15 +360,30 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
                       )}
                     </td>
 
-                    {isAdmin && (
+                    {(isAdmin || canManageMaterials) && (
                       <td className="py-3 px-4 text-center whitespace-nowrap">
-                        <button
-                          onClick={() => deleteMaterial(m.id)}
-                          className="p-1 text-slate-400 hover:text-red-500 transition-colors cursor-pointer"
-                          title="Eliminar material"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(m)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-cyan-600 hover:bg-cyan-500/10 dark:text-slate-400 dark:hover:text-cyan-400 transition-colors cursor-pointer"
+                            title={`Editar ${m.name}`}
+                            aria-label={`Editar ${m.name}`}
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(m)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                              title={`Eliminar ${m.name}`}
+                              aria-label={`Eliminar ${m.name}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -329,13 +399,16 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-150">
           <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl max-w-lg w-full max-h-[96vh] sm:max-h-[92vh] overflow-y-auto my-auto p-5 sm:p-7 shadow-2xl border border-slate-200 dark:border-slate-800 animate-in fade-in zoom-in-95">
             <h3 className="text-xl font-black text-slate-900 dark:text-white mb-1">
-              Dar de Alta Material o Repuesto
+              {editingId ? 'Editar Material' : 'Dar de Alta Material o Repuesto'}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              Registra individualmente el insumo o utiliza la carga masiva desde Excel por base de datos.
+              {editingId
+                ? 'Cambie cualquier dato del material y guarde.'
+                : 'Registra individualmente el insumo o utiliza la carga masiva desde Excel por base de datos.'}
             </p>
 
             {/* Banner Alta desde Excel con Plantilla Oficial */}
+            {!editingId && (
             <div className="mb-5 p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <FileSpreadsheet className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
@@ -361,7 +434,7 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
                 <button
                   type="button"
                   onClick={() => {
-                    setShowAddModal(false);
+                    closeForm();
                     handleOpenImport();
                   }}
                   className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-400 text-slate-950 transition cursor-pointer shadow-xs"
@@ -371,6 +444,7 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
                 </button>
               </div>
             </div>
+            )}
 
             <form onSubmit={handleCreate} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
@@ -397,11 +471,9 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
                     onChange={e => setCategory(e.target.value as any)}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-cyan-500 cursor-pointer"
                   >
-                    <option value="Electricidad">Electricidad</option>
-                    <option value="Cañerías y Válvulas">Cañerías y Válvulas</option>
-                    <option value="Herramientas">Herramientas</option>
-                    <option value="Químicos y Fluidos">Químicos y Fluidos</option>
-                    <option value="Seguridad">Seguridad</option>
+                    {(CATEGORIES.includes(category) || !category ? CATEGORIES : [category, ...CATEGORIES]).map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -423,7 +495,7 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Stock Inicial
+                    {editingId ? 'Stock' : 'Stock Inicial'}
                   </label>
                   <input
                     type="number"
@@ -488,7 +560,7 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
               <div className="flex justify-end gap-2 pt-4 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
+                  onClick={closeForm}
                   className="px-4 py-2 text-xs font-bold rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Cancelar
@@ -497,7 +569,7 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
                   type="submit"
                   className={`px-5 py-2 text-xs font-bold rounded-xl ${themeClasses.buttonClass} cursor-pointer`}
                 >
-                  Guardar Material
+                  {editingId ? 'Guardar Cambios' : 'Guardar Material'}
                 </button>
               </div>
             </form>

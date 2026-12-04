@@ -164,6 +164,8 @@ async function sync() {
         continue;
       }
       if (ADD_ONLY.has(name) || existing.origenCampo) {
+        // Not applied, but remembered: if it is deleted here later, it must not come back from the old system.
+        if (state.get(id) !== h) states.push({ collection: name, id, hash: h, synced_at: now });
         counts.protegidos++;
         continue;
       }

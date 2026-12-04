@@ -235,6 +235,7 @@ export interface TechnicalAuditRecord {
   signatureUrl?: string;     // Canvas drawing data
   status: RemitoStatus;
   semaforo?: 'verde' | 'naranja' | 'rojo' | 'neutro';
+  sumadoEn?: string;         // Nº del remito en el que va sumado este (semáforo violeta)
 
   // Mensajes & Notificaciones
   message?: string;          // Mensaje o nota operativa persistente

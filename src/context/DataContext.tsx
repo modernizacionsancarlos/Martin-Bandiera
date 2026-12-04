@@ -147,6 +147,7 @@ interface DataContextType {
 
   // Materials Actions
   updateMaterialStock: (id: string, newStock: number) => void;
+  updateMaterial: (id: string, changes: Partial<Omit<MaterialItem, 'id'>>) => void;
   addMaterial: (material: Omit<MaterialItem, 'id' | 'lastUpdated'>) => void;
   bulkAddMaterials: (materials: Partial<MaterialItem>[]) => { added: number; updated: number };
   deleteMaterial: (id: string) => void;
@@ -1290,6 +1291,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
+  const updateMaterial = (id: string, changes: Partial<Omit<MaterialItem, 'id'>>) => {
+    setMaterials(prev => {
+      const updatedList = prev.map(m => {
+        if (m.id !== id) return m;
+        const updated = { ...m, ...changes, id, lastUpdated: todayLocalISO() };
+        saveMaterialToFirestore(updated).catch(() => {});
+        return updated;
+      });
+      try {
+        localStorage.setItem(`${STORAGE_KEY}_materials`, JSON.stringify(updatedList));
+      } catch {}
+      return updatedList;
+    });
+  };
+
   const addMaterial = (material: Omit<MaterialItem, 'id' | 'lastUpdated'>) => {
     const id = uniqueId('MAT');
     const newMaterial: MaterialItem = {
@@ -2142,6 +2158,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateMaintenanceService,
         deleteMaintenanceService,
         updateMaterialStock,
+        updateMaterial,
         addMaterial,
         bulkAddMaterials,
         deleteMaterial,
