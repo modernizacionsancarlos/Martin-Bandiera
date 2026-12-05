@@ -268,16 +268,17 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
 
       {/* Materials Table */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Columns fold into others when the space is narrow (menu open, small screens). */}
+        <div className="@container overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-700">
               <tr>
                 <th className="py-3.5 px-4">Código / Nombre</th>
-                <th className="py-3.5 px-4">Categoría</th>
-                <th className="py-3.5 px-4">Ubicación</th>
+                <th className="hidden @5xl:table-cell py-3.5 px-4">Categoría</th>
+                <th className="hidden @5xl:table-cell py-3.5 px-4">Ubicación</th>
                 <th className="py-3.5 px-4 text-right">Precio Unitario</th>
                 <th className="py-3.5 px-4 text-center">Stock Actual</th>
-                <th className="py-3.5 px-4 text-center">Stock Mínimo</th>
+                <th className="hidden @6xl:table-cell py-3.5 px-4 text-center">Stock Mínimo</th>
                 <th className="py-3.5 px-4 text-center">Ajuste de Cuadrilla</th>
                 {(isAdmin || canManageMaterials) && <th className="py-3.5 px-4 text-center">Acciones</th>}
               </tr>
@@ -298,15 +299,24 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
                       <p className="font-semibold text-slate-900 dark:text-white">
                         {m.name}
                       </p>
+                      <div className="@5xl:hidden mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
+                        <span className="px-2 py-0.5 rounded-md font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          {m.category}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-slate-400" />
+                          {m.location || 'Depósito Central'}
+                        </span>
+                      </div>
                     </td>
 
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="hidden @5xl:table-cell py-3 px-4 whitespace-nowrap">
                       <span className="px-2 py-0.5 rounded-md font-medium text-[11px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                         {m.category}
                       </span>
                     </td>
 
-                    <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
+                    <td className="hidden @5xl:table-cell py-3 px-4 text-slate-500">
                       <div className="flex items-center gap-1">
                         <MapPin className="w-3 h-3 text-slate-400" />
                         <span>{m.location || 'Depósito Central'}</span>
@@ -328,9 +338,12 @@ export const MaterialsView: React.FC<MaterialsViewProps> = ({ onOpenImportExcel 
                         {isLow ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle className="w-3 h-3" />}
                         {(m.stock || 0).toLocaleString('es-AR')} {m.unit}
                       </span>
+                      <p className="@6xl:hidden mt-1 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                        mín {(m.minStock || 0).toLocaleString('es-AR')}
+                      </p>
                     </td>
 
-                    <td className="py-3 px-4 text-center font-mono text-slate-500 whitespace-nowrap">
+                    <td className="hidden @6xl:table-cell py-3 px-4 text-center font-mono text-slate-500 whitespace-nowrap">
                       {(m.minStock || 0).toLocaleString('es-AR')} {m.unit}
                     </td>
 
