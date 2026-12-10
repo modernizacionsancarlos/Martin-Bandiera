@@ -850,6 +850,19 @@ AS $function$
   select exists (select 1 from vault.decrypted_secrets where name = 'firestore_sync_token' and decrypted_secret = p_token)
 $function$;
 
+-- Remitos that a person created or edited in the new system: the copy from the old system must not overwrite them.
+CREATE OR REPLACE FUNCTION public.firestore_sync_worked_remitos()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(jsonb_agg(jsonb_build_object('id', doc_id, 'remito', label)), '[]'::jsonb)
+    from (select distinct doc_id, label from audit_log
+           where collection = 'auditRecords' and action in ('crear', 'editar')
+             and actor not in ('Copia automática', 'Sistema')) w
+$function$;
+
 CREATE OR REPLACE FUNCTION private.next_remito_number(p_year integer)
  RETURNS text
  LANGUAGE sql
@@ -1189,6 +1202,9 @@ grant execute on function public.keepalive() to anon, authenticated, service_rol
 
 revoke all on function public.firestore_sync_token_ok(p_token text) from public, anon, authenticated, service_role;
 grant execute on function public.firestore_sync_token_ok(p_token text) to service_role;
+
+revoke all on function public.firestore_sync_worked_remitos() from public, anon, authenticated, service_role;
+grant execute on function public.firestore_sync_worked_remitos() to service_role;
 
 revoke all on function private.next_remito_number(p_year integer) from public, anon, authenticated, service_role;
 

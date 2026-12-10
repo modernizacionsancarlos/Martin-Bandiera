@@ -1,6 +1,7 @@
 // Copies the old system (Firestore) into Supabase. Runs every 3 hours from pg_cron.
 // Same rules as scripts/sync_firestore_to_supabase.mjs, plus: a document is applied again only when it
 // changed in Firestore since the last copy, so edits made in the new system are kept.
+// A remito that a person already edited in the new system is never overwritten, even if it changes in Firestore.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 const FIRESTORE = {
@@ -103,13 +104,25 @@ async function readState(collection: string): Promise<Map<string, string>> {
   }
 }
 
+const workedKey = (id: string, remitoId: unknown) => `${id}|${remitoId}`;
+
+// Remitos edited by a person in the new system. The number is part of the key because the old system reuses ids.
+async function readWorkedRemitos(): Promise<Set<string>> {
+  const { data, error } = await supabase.rpc('firestore_sync_worked_remitos');
+  if (error) throw new Error(`remitos trabajados: ${error.message}`);
+  return new Set((data as { id: string; remito: string }[]).map(r => workedKey(r.id, r.remito)));
+}
+
 async function sync() {
+  const worked = await readWorkedRemitos();
   const summary: Record<string, unknown> = {};
   for (const name of COLLECTIONS) {
     const [incomingDocs, current, state] = await Promise.all([readFirestore(name), readSupabase(name), readState(name)]);
     const writes: { collection: string; id: string; data: Record<string, unknown> }[] = [];
     const states: { collection: string; id: string; hash: string; synced_at: string }[] = [];
     const counts = { nuevos: 0, actualizados: 0, sinCambios: 0, protegidos: 0, rescatados: 0, unificados: 0, borradosAca: 0, soloSupabase: 0 };
+    // Changes of the old system left out because the remito was already worked on here: to be reviewed by hand.
+    const notApplied: { id: string; remito: unknown; campos: string[] }[] = [];
     const seen = new Set<string>();
     const replaces: { collection: string; id: string; data: Record<string, unknown> }[] = [];
     // Same number and same paper: the same remito, whatever its internal id.
@@ -123,6 +136,16 @@ async function sync() {
     current.forEach((r, rid) => {
       if (r.recuperado && !incomingIds.has(rid)) rescued.set(remitoKey(r), rid);
     });
+    const isWorked = (id: string, r: Record<string, unknown>) => name === 'auditRecords' && worked.has(workedKey(id, r.remitoId));
+    const isOtherRemito = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+      !!a.remitoId && a.remitoId !== b.remitoId && (a.remitoPapel !== b.remitoPapel || a.clientName !== b.clientName);
+    // Worked remitos whose id was taken by another one and that the old system loaded again under a new id.
+    const moved = new Map<string, Record<string, unknown>>();
+    const newKeys = new Set(incomingDocs.filter(d => !current.has(d.id)).map(d => remitoKey(d.data)));
+    for (const { id, data } of incomingDocs) {
+      const r = current.get(id);
+      if (r && isWorked(id, r) && isOtherRemito(r, data) && newKeys.has(remitoKey(r))) moved.set(remitoKey(r), r);
+    }
     const deletes: string[] = [];
     const now = new Date().toISOString();
 
@@ -152,6 +175,13 @@ async function sync() {
           counts.unificados++;
           continue;
         }
+        const movedFrom = moved.get(remitoKey(data));
+        if (movedFrom) {
+          writes.push({ collection: name, id, data: { ...data, ...movedFrom, id, keepRemitoNumber: true } });
+          states.push({ collection: name, id, hash: h, synced_at: now });
+          counts.unificados++;
+          continue;
+        }
         // Copied before, unchanged there and no longer here: it was deleted in the new system, so it does not come back.
         // A changed document may be a different remito on a reused id: that one is copied.
         if (state.get(id) === h) {
@@ -175,11 +205,16 @@ async function sync() {
       }
       // The old system reuses internal ids (4 digits), so a new remito can land on top of another one.
       // Keep the previous remito under its own id and number, unless it was loaded again.
+      const otherRemito = name === 'auditRecords' && isOtherRemito(existing, data);
+      if (otherRemito && moved.has(remitoKey(existing))) {
+        replaces.push({ collection: name, id, data });
+        states.push({ collection: name, id, hash: h, synced_at: now });
+        counts.actualizados++;
+        continue;
+      }
       if (
-        name === 'auditRecords' &&
-        existing.remitoId && existing.remitoId !== data.remitoId &&
-        (existing.remitoPapel !== data.remitoPapel || existing.clientName !== data.clientName) &&
-        !incomingKeys.has(remitoKey(existing)) && currentKeys.get(remitoKey(existing)) === 1
+        otherRemito &&
+        (isWorked(id, existing) || (!incomingKeys.has(remitoKey(existing)) && currentKeys.get(remitoKey(existing)) === 1))
       ) {
         const rescuedId = `AUD-REC-${id.replace(/^AUD-/, '')}-${String(existing.remitoId).replace(/[^A-Za-z0-9]/g, '')}`;
         counts.rescatados++;
@@ -195,7 +230,13 @@ async function sync() {
         continue;
       }
       states.push({ collection: name, id, hash: h, synced_at: now });
-      if (Object.keys(data).some(k => stable(data[k]) !== stable(existing[k]))) {
+      const changed = Object.keys(data).filter(k => stable(data[k]) !== stable(existing[k]));
+      if (changed.length && isWorked(id, existing)) {
+        counts.protegidos++;
+        notApplied.push({ id, remito: existing.remitoId, campos: changed });
+        continue;
+      }
+      if (changed.length) {
         counts.actualizados++;
         writes.push({ collection: name, id, data });
       } else {
@@ -220,7 +261,7 @@ async function sync() {
       const { error } = await supabase.from('firestore_sync_state').upsert(states.slice(i, i + 500), { onConflict: 'collection,id' });
       if (error) throw new Error(`estado ${name}: ${error.message}`);
     }
-    if (incomingDocs.length || current.size) summary[name] = counts;
+    if (incomingDocs.length || current.size) summary[name] = notApplied.length ? { ...counts, noAplicados: notApplied } : counts;
   }
   return summary;
 }
