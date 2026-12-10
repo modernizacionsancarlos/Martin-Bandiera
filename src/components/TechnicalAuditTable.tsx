@@ -398,10 +398,11 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
     }
   };
 
-  // Semáforo always follows the remito status, so the color and ESTADO never disagree.
+  // Same colors as the old system: the saved color wins (imported remitos are neutral); without one, it follows the status.
   const getEffectiveSemaforo = (record: TechnicalAuditRecord): 'verde' | 'naranja' | 'rojo' | 'neutro' | 'violeta' => {
     // Summed into another remito: shown apart, whatever its status.
     if (record.sumadoEn) return 'violeta';
+    if (record.semaforo) return record.semaforo;
     if (record.status === 'Cobrado') return 'verde';
     if (record.status === 'Facturado') return 'naranja';
     if (record.status === 'Pasado') return 'naranja';
@@ -1418,7 +1419,7 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
               }`}
             >
               <span className="w-2.5 h-2.5 rounded-full border-2 border-slate-400"></span>
-              <span>Sin estado ({semaforoCounts.neutro})</span>
+              <span>Neutro ({semaforoCounts.neutro})</span>
             </button>
             )}
           </div>
@@ -1683,14 +1684,23 @@ export const TechnicalAuditTable: React.FC<TechnicalAuditTableProps> = ({ onOpen
                   const sem = getEffectiveSemaforo(record);
 
                   // Row background and typography classes depending on Semáforo
-                  const rowClasses =
-                    'transition-colors bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 text-slate-800 dark:text-slate-100';
-                  const isColoredRow = false;
+                  const plainRow =
+                    'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 text-slate-800 dark:text-slate-100';
+                  const rowClasses = `transition-colors ${
+                    {
+                      verde: 'bg-[#00c04b] text-white hover:bg-[#00ad43] border-b border-[#00a83e]',
+                      naranja: 'bg-[#ff5500] text-white hover:bg-[#eb4e00] border-b border-[#e04a00]',
+                      rojo: 'bg-[#d20418] text-white hover:bg-[#bf0315] border-b border-[#b50314]',
+                      neutro: plainRow,
+                      violeta: plainRow
+                    }[sem]
+                  }`;
+                  const isColoredRow = sem === 'verde' || sem === 'naranja' || sem === 'rojo';
                   const semStyle = {
-                    verde: { label: 'Cobrado', badge: 'bg-[#00a83e] text-white' },
-                    naranja: { label: record.status === 'Pasado' ? 'Pasado' : 'Facturado', badge: 'bg-[#e04a00] text-white' },
-                    rojo: { label: 'Cargado', badge: 'bg-[#c4031a] text-white' },
-                    neutro: { label: 'Sin estado', badge: 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300' },
+                    verde: { label: record.status, badge: 'bg-white text-[#00a83e]' },
+                    naranja: { label: record.status, badge: 'bg-white text-[#ff5500]' },
+                    rojo: { label: record.status, badge: 'bg-white text-[#cc0010]' },
+                    neutro: { label: record.status, badge: 'border-2 border-slate-300 dark:border-slate-600' },
                     violeta: { label: `Sumado en ${record.sumadoEn} (${record.status})`, badge: 'bg-[#7c3aed] text-white' }
                   }[sem];
 
